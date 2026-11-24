@@ -81,11 +81,22 @@ function crearSesion(datos) {
   return token;
 }
 
-// Consulta base de pedidos con el nombre del cliente
+// Consulta base de pedidos con el nombre del cliente, sus productos y el
+// número de boleta (si ya fue cobrado)
 const SQL_PEDIDOS = `
   SELECT p.id, p.dni_cliente, c.nombre AS cliente, p.estado, p.cantidad,
-         p.subtotal, p.igv, p.total, p.metodo, p.atendio, p.fecha
-  FROM pedidos p JOIN clientes c ON c.dni = p.dni_cliente`;
+         p.subtotal, p.igv, p.total, p.metodo, p.atendio, p.fecha, v.num AS boleta,
+         COALESCE((
+           SELECT json_agg(json_build_object(
+             'id', pi.producto_id, 'nombre', pr.nombre, 'emoji', pr.emoji,
+             'cantidad', pi.cantidad, 'precio', pi.precio
+           ) ORDER BY pi.producto_id)
+           FROM pedido_items pi JOIN productos pr ON pr.id = pi.producto_id
+           WHERE pi.pedido_id = p.id
+         ), '[]') AS items
+  FROM pedidos p
+  JOIN clientes c ON c.dni = p.dni_cliente
+  LEFT JOIN ventas v ON v.pedido_id = p.id`;
 
 // ---------- Salud y catálogo ----------
 
@@ -241,13 +252,7 @@ app.get("/api/pedidos/:id", exigir("cajero", "cliente"), ruta(async (req, res) =
   if (req.sesion.tipo === "cliente" && pedido.dni_cliente.trim() !== req.sesion.dni) {
     throw new ErrorHttp(403, "Ese pedido no es tuyo");
   }
-  const items = await pool.query(
-    `SELECT pi.producto_id AS id, pr.nombre, pr.emoji, pi.cantidad, pi.precio
-     FROM pedido_items pi JOIN productos pr ON pr.id = pi.producto_id
-     WHERE pi.pedido_id = $1 ORDER BY pi.producto_id`,
-    [id]
-  );
-  res.json({ ...conCodigo(pedido), items: items.rows });
+  res.json(conCodigo(pedido));
 }));
 
 // El cajero cobra un pedido pendiente y genera la boleta
@@ -319,8 +324,11 @@ app.post("/api/pedidos/:id/anular", exigir("cajero", "cliente"), ruta(async (req
 // ---------- Ventas (boletas) ----------
 
 const SQL_VENTAS = `
-  SELECT v.num, v.pedido_id, v.fecha, v.metodo, v.recibido, v.vuelto, v.vendedor, p.total
-  FROM ventas v JOIN pedidos p ON p.id = v.pedido_id`;
+  SELECT v.num, v.pedido_id, v.fecha, v.metodo, v.recibido, v.vuelto, v.vendedor,
+         p.total, p.cantidad, p.igv, p.dni_cliente, c.nombre AS cliente
+  FROM ventas v
+  JOIN pedidos p ON p.id = v.pedido_id
+  JOIN clientes c ON c.dni = p.dni_cliente`;
 
 app.get("/api/ventas", exigir("cajero"), ruta(async (_req, res) => {
   const r = await pool.query(`${SQL_VENTAS} ORDER BY v.num`);
