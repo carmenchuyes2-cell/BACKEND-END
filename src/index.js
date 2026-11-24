@@ -351,23 +351,27 @@ app.get("/api/ip", (_req, res) => {
   res.json({ url: process.env.PUBLIC_URL || null });
 });
 
+// Pago con Yape (simulado): el frontend registra un token con el monto,
+// el celular abre /yape.html?t=TOKEN y confirma con /pagar, y el frontend consulta hasta ver pagado.
 app.post("/api/yape/:token", (req, res) => {
-  YAPE.set(req.params.token, { monto: Number(req.query.monto) || 0, pagado: false });
+  // Limpia tokens viejos (más de 15 minutos) para que el Map no crezca sin límite
+  const limite = Date.now() - 15 * 60 * 1000;
+  for (const [t, p] of YAPE) if (p.creado < limite) YAPE.delete(t);
+  YAPE.set(req.params.token, { monto: Number(req.query.monto) || 0, pagado: false, creado: Date.now() });
   res.status(201).json({ ok: true });
 });
 
 app.get("/api/yape/:token", (req, res) => {
-  res.json({ pagado: Boolean(YAPE.get(req.params.token)?.pagado) });
+  const pago = YAPE.get(req.params.token);
+  res.json({ pagado: Boolean(pago?.pagado), monto: pago ? pago.monto : 0, existe: Boolean(pago) });
 });
 
-// Solo para pruebas: simula que el celular confirmó el pago. Activa con YAPE_SIMULAR=1
-if (process.env.YAPE_SIMULAR === "1") {
-  app.post("/api/yape/:token/simular-pago", (req, res) => {
-    const pago = YAPE.get(req.params.token);
-    if (!pago) return res.status(404).json({ error: "Pago no existe" });
-    pago.pagado = true;
-    res.json({ ok: true });
-  });
-}
+// Lo llama la página yape.html cuando la persona pulsa "Pagar" en su celular
+app.post("/api/yape/:token/pagar", (req, res) => {
+  const pago = YAPE.get(req.params.token);
+  if (!pago) return res.status(404).json({ error: "El código de pago venció. Genera uno nuevo en la pantalla del restaurante." });
+  pago.pagado = true;
+  res.json({ ok: true });
+});
 
 app.listen(3000, () => console.log("Back-end en el puerto 3000"));
