@@ -17,7 +17,7 @@ const IGV_PORCENTAJE = 18;
 const MAX_ITEMS = 20;
 const ESTADOS = ["PENDIENTE", "COBRADO", "ANULADO"];
 
-// Sesiones en memoria: token -> datos del usuario (se pierden al reiniciar)
+// Sesiones en memoria: token -> datos del usuario (se pierden al reiniciar
 const SESIONES = new Map();
 // Pagos Yape: token -> { monto, pagado }
 const YAPE = new Map();
